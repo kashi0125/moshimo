@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>もしもの鍵</title>
+<style>
+  :root{
+    --bg:#f6f3ee; --card:#ffffff; --ink:#2b2a28; --sub:#6b665e; --line:#e2ddd4;
+    --accent:#3d6b5a; --accent-ink:#fff; --warn:#a4512b; --warn-bg:#fbefe8; --ok-bg:#eaf3ee;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:"Hiragino Sans","Noto Sans JP","Yu Gothic UI",system-ui,sans-serif;line-height:1.7;font-size:16px}
+  main{max-width:640px;margin:0 auto;padding:20px 16px 60px}
+  h1{font-size:1.45rem;margin:8px 0 4px;letter-spacing:.04em}
+  h2{font-size:1.1rem;margin:0 0 10px}
+  .lead{color:var(--sub);margin:0 0 20px;font-size:.93rem}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin:0 0 16px}
+  label{display:block;font-weight:600;font-size:.92rem;margin:12px 0 4px}
+  label:first-child{margin-top:0}
+  .note{font-size:.82rem;color:var(--sub);margin:4px 0 0}
+  input[type=text],input[type=url],textarea,select{width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line);
+    border-radius:10px;background:#fcfbf9;color:var(--ink)}
+  input:focus,textarea:focus,select:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:transparent}
+  textarea{min-height:120px;resize:vertical}
+  .q{border:1px solid var(--line);border-radius:12px;padding:12px;margin:0 0 10px;background:#fdfcfa}
+  .q-head{display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:.9rem;color:var(--accent)}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  button{font:inherit;border:none;border-radius:10px;padding:11px 18px;cursor:pointer;font-weight:600}
+  .primary{background:var(--accent);color:var(--accent-ink);width:100%;font-size:1.05rem;padding:14px}
+  .primary:disabled{opacity:.55;cursor:wait}
+  .ghost{background:transparent;border:1px solid var(--line);color:var(--ink)}
+  .small{padding:6px 10px;font-size:.82rem}
+  .danger{color:var(--warn)}
+  .warn{background:var(--warn-bg);color:var(--warn);border-radius:10px;padding:10px 12px;font-size:.88rem;margin:10px 0 0}
+  .ok{background:var(--ok-bg);border-radius:10px;padding:10px 12px;font-size:.88rem;margin:10px 0 0}
+  .hidden{display:none !important}
+  .tips{font-size:.87rem;color:var(--sub);margin:0;padding-left:1.2em}
+  .tips li{margin:2px 0}
+  #qrBox{text-align:center}
+  #qrCanvas{width:100%;max-width:340px;height:auto;image-rendering:pixelated;border:1px solid var(--line);border-radius:8px}
+  .secret{white-space:pre-wrap;word-break:break-word;font-size:1.02rem;background:#fdfcfa;border:1px solid var(--line);
+    border-radius:12px;padding:16px}
+  .msg{white-space:pre-wrap;background:#fdfcfa;border-left:4px solid var(--accent);padding:10px 14px;border-radius:6px;margin:0 0 14px}
+  .hint{font-size:.83rem;color:var(--sub);margin:2px 0 6px}
+  details summary{cursor:pointer;color:var(--sub);font-size:.9rem}
+  .meter{font-size:.85rem;color:var(--sub);margin-top:6px}
+  /* 印刷用カード */
+  #printCard{display:none}
+  @media print{
+    body{background:#fff}
+    main > *:not(#printCard){display:none !important}
+    #printCard{display:block !important;text-align:center;padding:10mm;border:1px solid #999;border-radius:6mm;max-width:150mm;margin:0 auto}
+    #printCard img{width:90mm;height:90mm;image-rendering:pixelated}
+    #printCard h2{font-size:18pt;margin:0 0 4mm}
+    #printCard p{font-size:11pt;margin:2mm 0;color:#333}
+    body.printing-secret main > *:not(#viewSecret){display:none !important}
+    body.printing-secret #viewSecret{display:block !important;border:none}
+    body.printing-secret #viewSecret .noprint{display:none !important}
+    body.printing-secret #printCard{display:none !important}
+  }
+</style>
+</head>
+<body>
+<main>
+
+<!-- ===================== 作成モード ===================== -->
+<section id="createMode" class="hidden">
+  <h1>もしもの鍵</h1>
+  <p class="lead">家族だけが答えられる質問に正解したときだけ、大切な情報が表示されるQRコードを作ります。入力した内容はこの端末の中だけで暗号化され、どこにも送信・保存されません。</p>
+
+  <div class="card">
+    <h2>1. 表紙</h2>
+    <label for="cTitle">タイトル</label>
+    <input type="text" id="cTitle" placeholder="例：お父さんから家族へ">
+    <label for="cMsg">質問の前に見せるメッセージ（任意）</label>
+    <textarea id="cMsg" style="min-height:80px" placeholder="例：もしものときのために残しておきます。下の質問に答えてください。"></textarea>
+  </div>
+
+  <div class="card">
+    <h2>2. 家族だけが答えられる質問</h2>
+    <ul class="tips">
+      <li>SNSや年賀状から推測できる答え（ペットの名前・誕生日など）は避ける</li>
+      <li>答えが一通りに決まる質問にする（「好きな食べ物」より「〇〇旅行で泊まった宿の名前」）</li>
+      <li>ひらがな/カタカナ、全角/半角、大文字/小文字、空白は区別しません</li>
+    </ul>
+    <div id="qList" style="margin-top:12px"></div>
+    <div class="row">
+      <button class="ghost small" id="addQ" type="button">＋ 質問を追加</button>
+      <span class="note" id="qCountNote"></span>
+    </div>
+    <label for="cNeed">何問正解したら開くか</label>
+    <select id="cNeed"></select>
+    <p class="note">全問必須にしない場合、思い出せない質問があっても開けます（そのぶん守りは弱くなります）。</p>
+  </div>
+
+  <div class="card">
+    <h2>3. 大切な情報</h2>
+    <textarea id="cSecret" style="min-height:200px" placeholder="例：
+・遺言書は寝室のタンス2段目の封筒
+・銀行：〇〇銀行 △△支店（通帳は金庫）
+・保険：〇〇生命、証券はファイル「保険」
+・スマホのパスコードは〇〇に書いてある
+・連絡してほしい人：〇〇さん 090-…"></textarea>
+    <p class="meter" id="sizeMeter"></p>
+    <p class="note">QRコードに入れられる量には限りがあります。パスワードそのものより「どこに何があるか」を書くのがおすすめです。</p>
+  </div>
+
+  <div class="card">
+    <details>
+      <summary>詳細設定</summary>
+      <label for="cBase">QRコードが開くページのURL</label>
+      <input type="url" id="cBase" placeholder="https://〇〇.github.io/moshimo/">
+      <p class="note">このページを公開しているURLです。通常は変更不要。URLが変わるとQRコードは使えなくなります。</p>
+    </details>
+  </div>
+
+  <button class="primary" id="makeBtn" type="button">暗号化してQRコードを作る</button>
+  <p class="warn hidden" id="makeErr"></p>
+
+  <div class="card hidden" id="resultCard" style="margin-top:16px">
+    <h2>できあがり</h2>
+    <div id="qrBox"><canvas id="qrCanvas"></canvas></div>
+    <p class="meter" id="qrInfo" style="text-align:center"></p>
+    <div class="row" style="justify-content:center;margin-top:8px">
+      <button class="ghost" id="dlBtn" type="button">画像を保存</button>
+      <button class="ghost" id="printBtn" type="button">カードを印刷</button>
+      <button class="ghost" id="testBtn" type="button">試しに開く</button>
+    </div>
+    <div class="ok">
+      必ず「試しに開く」で、質問に答えて中身が出るか確認してください。<br>
+      内容を直したいときは、QRから開いて正解したあと「この内容を編集する」を押すと続きから編集できます。
+    </div>
+  </div>
+</section>
+
+<!-- ===================== 閲覧モード ===================== -->
+<section id="viewMode" class="hidden">
+  <h1 id="vTitle"></h1>
+  <div class="card" id="viewAsk">
+    <div class="msg hidden" id="vMsg"></div>
+    <p class="note" id="vNeed" style="margin:0 0 12px"></p>
+    <div id="vQs"></div>
+    <p class="note">ひらがな・カタカナ、全角・半角、空白は区別しません。わからない質問は空欄のままで大丈夫です。</p>
+    <button class="primary" id="openBtn" type="button" style="margin-top:12px">開く</button>
+    <p class="warn hidden" id="openErr"></p>
+  </div>
+
+  <div class="card hidden" id="viewSecret">
+    <h2 id="vSecTitle"></h2>
+    <div class="secret" id="vSecret"></div>
+    <div class="row noprint" style="margin-top:14px">
+      <button class="ghost" id="printSecretBtn" type="button">印刷する</button>
+      <button class="ghost" id="editBtn" type="button">この内容を編集する</button>
+    </div>
+    <p class="note noprint">この画面を閉じると表示は消えます。必要なら印刷するか書き写してください。</p>
+  </div>
+</section>
+
+<section id="brokenMode" class="hidden">
+  <h1>もしもの鍵</h1>
+  <div class="card"><p class="warn" style="margin:0">QRコードの読み取りが途中で切れているようです。もう一度、カメラでゆっくり読み取ってください。</p></div>
+</section>
+
+<div id="printCard">
+  <h2 id="pcTitle"></h2>
+  <img id="pcImg" alt="QRコード">
+  <p>スマートフォンのカメラでこのQRコードを読み取り、<br>表示される質問に答えてください。</p>
+  <p id="pcNeed"></p>
+</div>
+
+</main>
+
+<script>
+"use strict";
+/* =====================================================================
+   QRコード生成（Project Nayuki "QR Code generator" のアルゴリズムを
+   バイトモード専用にまとめたもの。外部ライブラリ不要）
+   ===================================================================== */
+const QR = (() => {
+  const ECC_CW = [
+    [-1,7,10,15,20,26,18,20,24,30,18,20,24,26,30,22,24,28,30,28,28,28,28,30,30,26,28,30,30,30,30,30,30,30,30,30,30,30,30,30,30],
+    [-1,10,16,26,18,24,16,18,22,22,26,30,22,22,24,24,28,28,26,26,26,26,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28],
+    [-1,13,22,18,26,18,24,18,22,20,24,28,26,24,20,30,24,28,28,26,30,28,30,30,30,30,28,30,30,30,30,30,30,30,30,30,30,30,30,30,30],
+    [-1,17,28,22,16,22,28,26,26,24,28,24,28,22,24,24,30,28,28,26,28,30,24,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30]];
+  const NUM_BLK = [
+    [-1,1,1,1,1,1,2,2,2,2,4,4,4,4,4,6,6,6,6,7,8,8,9,9,10,12,12,12,13,14,15,16,17,18,19,19,20,21,22,24,25],
+    [-1,1,1,1,2,2,4,4,4,5,5,5,8,9,9,10,10,11,13,14,16,17,17,18,20,21,23,25,26,28,29,31,33,35,37,38,40,43,45,47,49],
+    [-1,1,1,2,2,4,4,6,6,8,8,8,10,12,16,12,17,16,18,21,20,23,23,25,27,29,34,34,35,38,40,43,45,48,51,53,56,59,62,65,68],
+    [-1,1,1,2,4,4,4,5,6,8,8,11,11,16,16,18,16,19,21,25,25,25,34,30,32,35,37,40,42,45,48,51,54,57,60,63,66,70,74,77,81]];
+  const FORMAT_BITS = [1, 0, 3, 2]; // L, M, Q, H
+  const ECL_NAME = ["L", "M", "Q", "H"];
+
+  const rawModules = v => {
+    let r = (16 * v + 128) * v + 64;
+    if (v >= 2) { const n = Math.floor(v / 7) + 2; r -= (25 * n - 10) * n - 55; if (v >= 7) r -= 36; }
+    return r;
+  };
+  const dataCodewords = (v, e) => Math.floor(rawModules(v) / 8) - ECC_CW[e][v] * NUM_BLK[e][v];
+  const gfMul = (x, y) => { let z = 0; for (let i = 7; i >= 0; i--) { z = (z << 1) ^ ((z >>> 7) * 0x11D); z ^= ((y >>> i) & 1) * x; } return z; };
+  const rsDivisor = deg => {
+    const r = new Array(deg).fill(0); r[deg - 1] = 1; let root = 1;
+    for (let i = 0; i < deg; i++) {
+      for (let j = 0; j < r.length; j++) { r[j] = gfMul(r[j], root); if (j + 1 < r.length) r[j] ^= r[j + 1]; }
+      root = gfMul(root, 2);
+    }
+    return r;
+  };
+  const rsRemainder = (data, div) => {
+    const r = div.map(() => 0);
+    for (const b of data) { const f = b ^ r.shift(); r.push(0); div.forEach((c, i) => r[i] ^= gfMul(c, f)); }
+    return r;
+  };
+  const bit = (x, i) => ((x >>> i) & 1) !== 0;
+
+  // bytes: Uint8Array。minEcl: 0=L,1=M…。収まる範囲で誤り訂正レベルを上げる。
+  function encode(bytes, minEcl = 1) {
+    let ver, ecl = minEcl;
+    const need = v => 4 + (v < 10 ? 8 : 16) + bytes.length * 8;
+    for (;;) {
+      for (ver = 1; ver <= 40; ver++) if (need(ver) <= dataCodewords(ver, ecl) * 8) break;
+      if (ver <= 40) break;
+      if (ecl === 0) throw new Error("TOO_LONG");
+      ecl--;
+    }
+    for (let e = ecl + 1; e <= 3; e++) if (need(ver) <= dataCodewords(ver, e) * 8) ecl = e;
+
+    // データビット列
+    const bits = [];
+    const push = (val, len) => { for (let i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
+    push(4, 4); push(bytes.length, ver < 10 ? 8 : 16);
+    for (const b of bytes) push(b, 8);
+    const cap = dataCodewords(ver, ecl) * 8;
+    push(0, Math.min(4, cap - bits.length));
+    push(0, (8 - bits.length % 8) % 8);
+    for (let p = 0xEC; bits.length < cap; p ^= 0xEC ^ 0x11) push(p, 8);
+    const data = [];
+    for (let i = 0; i < bits.length; i += 8) { let v = 0; for (let j = 0; j < 8; j++) v = (v << 1) | bits[i + j]; data.push(v); }
+
+    const size = ver * 4 + 17;
+    const mod = Array.from({ length: size }, () => new Array(size).fill(false));
+    const fun = Array.from({ length: size }, () => new Array(size).fill(false));
+    const setF = (x, y, d) => { mod[y][x] = d; fun[y][x] = true; };
+
+    // 機能パターン
+    for (let i = 0; i < size; i++) { setF(6, i, i % 2 === 0); setF(i, 6, i % 2 === 0); }
+    const finder = (cx, cy) => {
+      for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+        const d = Math.max(Math.abs(dx), Math.abs(dy)), x = cx + dx, y = cy + dy;
+        if (x >= 0 && x < size && y >= 0 && y < size) setF(x, y, d !== 2 && d !== 4);
+      }
+    };
+    finder(3, 3); finder(size - 4, 3); finder(3, size - 4);
+    const align = [];
+    if (ver > 1) {
+      const n = Math.floor(ver / 7) + 2;
+      const step = Math.floor((ver * 8 + n * 3 + 5) / (n * 4 - 4)) * 2;
+      align.push(6);
+      for (let pos = size - 7; align.length < n; pos -= step) align.splice(1, 0, pos);
+    }
+    for (let i = 0; i < align.length; i++) for (let j = 0; j < align.length; j++) {
+      if ((i === 0 && j === 0) || (i === 0 && j === align.length - 1) || (i === align.length - 1 && j === 0)) continue;
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++)
+        setF(align[i] + dx, align[j] + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+    }
+    const drawFormat = mask => {
+      const d = (FORMAT_BITS[ecl] << 3) | mask; let rem = d;
+      for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+      const b = ((d << 10) | rem) ^ 0x5412;
+      for (let i = 0; i <= 5; i++) setF(8, i, bit(b, i));
+      setF(8, 7, bit(b, 6)); setF(8, 8, bit(b, 7)); setF(7, 8, bit(b, 8));
+      for (let i = 9; i < 15; i++) setF(14 - i, 8, bit(b, i));
+      for (let i = 0; i < 8; i++) setF(size - 1 - i, 8, bit(b, i));
+      for (let i = 8; i < 15; i++) setF(8, size - 15 + i, bit(b, i));
+      setF(8, size - 8, true);
+    };
+    drawFormat(0);
+    if (ver >= 7) {
+      let rem = ver; for (let i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1F25);
+      const b = (ver << 12) | rem;
+      for (let i = 0; i < 18; i++) { const c = bit(b, i), a = size - 11 + i % 3, bb = Math.floor(i / 3); setF(a, bb, c); setF(bb, a, c); }
+    }
+
+    // 誤り訂正とインターリーブ
+    const nb = NUM_BLK[ecl][ver], eccLen = ECC_CW[ecl][ver], raw = Math.floor(rawModules(ver) / 8);
+    const nShort = nb - raw % nb, shortLen = Math.floor(raw / nb), div = rsDivisor(eccLen);
+    const blocks = [];
+    for (let i = 0, k = 0; i < nb; i++) {
+      const dat = data.slice(k, k + shortLen - eccLen + (i < nShort ? 0 : 1)); k += dat.length;
+      const ecc = rsRemainder(dat, div);
+      if (i < nShort) dat.push(0);
+      blocks.push(dat.concat(ecc));
+    }
+    const all = [];
+    for (let i = 0; i < blocks[0].length; i++) blocks.forEach((blk, j) => { if (i !== shortLen - eccLen || j >= nShort) all.push(blk[i]); });
+
+    // 配置
+    let idx = 0;
+    for (let right = size - 1; right >= 1; right -= 2) {
+      if (right === 6) right = 5;
+      for (let vert = 0; vert < size; vert++) for (let j = 0; j < 2; j++) {
+        const x = right - j, up = ((right + 1) & 2) === 0, y = up ? size - 1 - vert : vert;
+        if (!fun[y][x] && idx < all.length * 8) { mod[y][x] = bit(all[idx >>> 3], 7 - (idx & 7)); idx++; }
+      }
+    }
+
+    // マスク
+    const applyMask = m => {
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+        let inv;
+        switch (m) {
+          case 0: inv = (x + y) % 2 === 0; break;
+          case 1: inv = y % 2 === 0; break;
+          case 2: inv = x % 3 === 0; break;
+          case 3: inv = (x + y) % 3 === 0; break;
+          case 4: inv = (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0; break;
+          case 5: inv = x * y % 2 + x * y % 3 === 0; break;
+          case 6: inv = (x * y % 2 + x * y % 3) % 2 === 0; break;
+          default: inv = ((x + y) % 2 + x * y % 3) % 2 === 0;
+        }
+        if (!fun[y][x] && inv) mod[y][x] = !mod[y][x];
+      }
+    };
+    const addHist = (len, h) => { if (h[0] === 0) len += size; h.pop(); h.unshift(len); };
+    const countPat = h => {
+      const n = h[1], core = n > 0 && h[2] === n && h[3] === n * 3 && h[4] === n && h[5] === n;
+      return (core && h[0] >= n * 4 && h[6] >= n ? 1 : 0) + (core && h[6] >= n * 4 && h[0] >= n ? 1 : 0);
+    };
+    const termCount = (color, len, h) => { if (color) { addHist(len, h); len = 0; } len += size; addHist(len, h); return countPat(h); };
+    const penalty = () => {
+      let r = 0;
+      for (let pass = 0; pass < 2; pass++) {
+        for (let a = 0; a < size; a++) {
+          let color = false, run = 0; const h = [0, 0, 0, 0, 0, 0, 0];
+          for (let b = 0; b < size; b++) {
+            const c = pass === 0 ? mod[a][b] : mod[b][a];
+            if (c === color) { run++; if (run === 5) r += 3; else if (run > 5) r++; }
+            else { addHist(run, h); if (!color) r += countPat(h) * 40; color = c; run = 1; }
+          }
+          r += termCount(color, run, h) * 40;
+        }
+      }
+      for (let y = 0; y < size - 1; y++) for (let x = 0; x < size - 1; x++) {
+        const c = mod[y][x]; if (c === mod[y][x + 1] && c === mod[y + 1][x] && c === mod[y + 1][x + 1]) r += 3;
+      }
+      let dark = 0; for (const row of mod) for (const c of row) if (c) dark++;
+      const total = size * size; r += (Math.ceil(Math.abs(dark * 20 - total * 10) / total) - 1) * 10;
+      return r;
+    };
+    let best = 0, bestP = Infinity;
+    for (let m = 0; m < 8; m++) { applyMask(m); drawFormat(m); const p = penalty(); if (p < bestP) { bestP = p; best = m; } applyMask(m); }
+    applyMask(best); drawFormat(best);
+    return { size, modules: mod, version: ver, ecl: ECL_NAME[ecl] };
+  }
+
+  function draw(canvas, qr, scale = 8, border = 4) {
+    const n = qr.size + border * 2;
+    canvas.width = canvas.height = n * scale;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#000";
+    for (let y = 0; y < qr.size; y++) for (let x = 0; x < qr.size; x++)
+      if (qr.modules[y][x]) ctx.fillRect((x + border) * scale, (y + border) * scale, scale, scale);
+  }
+  return { encode, draw };
+})();
+
+/* =====================================================================
+   暗号化まわり
+   データ形式（バイト列 → base64url で URL の # 以降に入れる）
+     [0]      形式番号 = 1
+     [1]      フラグ（bit0: 本文を圧縮済み）
+     [2..3]   ヘッダ長 H（ビッグエンディアン）
+     [4..]    ヘッダ JSON（UTF-8）{t,m,q:[[質問,ヒント]...],k,it}
+     次の16   salt
+     次の16×C 鍵の包み（正解の組み合わせごと。C = nCk）
+     次の12   IV
+     残り     本文の AES-GCM 暗号文
+   ・本文は乱数の鍵（AES-128）で暗号化
+   ・k問の答えの組み合わせごとに PBKDF2 で16バイトを作り、乱数の鍵と XOR して保存
+   ・正しい組み合わせなら元の鍵に戻り、GCM の検証が通る
+   ===================================================================== */
+const enc = new TextEncoder(), dec = new TextDecoder();
+const ITER = 250000;
+
+function normalize(s) {
+  return (s || "").normalize("NFKC").toLowerCase()
+    .replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60))
+    .replace(/[\s　、。，．,.・!！?？「」『』（）()"'’”~〜-]/g, "");
+}
+function combos(n, k) {
+  const out = [], cur = [];
+  (function rec(start) {
+    if (cur.length === k) { out.push(cur.slice()); return; }
+    for (let i = start; i < n; i++) { cur.push(i); rec(i + 1); cur.pop(); }
+  })(0);
+  return out;
+}
+function b64url(u8) {
+  let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function unb64url(str) {
+  str = str.replace(/-/g, "+").replace(/_/g, "/"); while (str.length % 4) str += "=";
+  const s = atob(str), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u;
+}
+const concat = arrs => { const t = arrs.reduce((a, b) => a + b.length, 0), o = new Uint8Array(t); let p = 0; for (const a of arrs) { o.set(a, p); p += a.length; } return o; };
+async function streamBytes(u8, stream) {
+  const s = new Blob([u8]).stream().pipeThrough(stream);
+  return new Uint8Array(await new Response(s).arrayBuffer());
+}
+const canZip = typeof CompressionStream !== "undefined";
+const zip = u8 => streamBytes(u8, new CompressionStream("deflate-raw"));
+const unzip = u8 => streamBytes(u8, new DecompressionStream("deflate-raw"));
+
+async function deriveMask(answers, combo, salt, iter) {
+  const pw = "moshimo1|" + combo.join(",") + "|" + combo.map(i => normalize(answers[i])).join("\u0001");
+  const base = await crypto.subtle.importKey("raw", enc.encode(pw), "PBKDF2", false, ["deriveBits"]);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: iter }, base, 128));
+}
+const xor = (a, b) => a.map((v, i) => v ^ b[i]);
+
+async function buildPayload({ title, msg, qs, need, secret }) {
+  const header = enc.encode(JSON.stringify({ t: title, m: msg, q: qs.map(q => q.hint ? [q.q, q.hint] : [q.q]), k: need, it: ITER }));
+  if (header.length > 65535) throw new Error("質問が長すぎます");
+  let body = enc.encode(secret), flags = 0;
+  if (canZip) { const z = await zip(body); if (z.length < body.length) { body = z; flags |= 1; } }
+  const key = crypto.getRandomValues(new Uint8Array(16));
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const answers = qs.map(q => q.a);
+  const wraps = [];
+  for (const c of combos(qs.length, need)) wraps.push(xor(key, await deriveMask(answers, c, salt, ITER)));
+  const ck = await crypto.subtle.importKey("raw", key, "AES-GCM", false, ["encrypt"]);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, ck, body));
+  return concat([new Uint8Array([1, flags, header.length >> 8, header.length & 255]), header, salt, ...wraps, iv, ct]);
+}
+function parsePayload(u8) {
+  if (u8.length < 4 || u8[0] !== 1) throw new Error("bad");
+  const flags = u8[1], hl = (u8[2] << 8) | u8[3];
+  const h = JSON.parse(dec.decode(u8.subarray(4, 4 + hl)));
+  let p = 4 + hl;
+  const salt = u8.slice(p, p += 16);
+  const list = combos(h.q.length, h.k);
+  const wraps = list.map(() => u8.slice(p, p += 16));
+  const iv = u8.slice(p, p += 12);
+  const ct = u8.slice(p);
+  if (ct.length < 16) throw new Error("bad");
+  return { flags, h, salt, list, wraps, iv, ct };
+}
+async function tryOpen(P, answers) {
+  for (let i = 0; i < P.list.length; i++) {
+    const c = P.list[i];
+    if (c.some(j => !normalize(answers[j]))) continue;
+    const key = xor(P.wraps[i], await deriveMask(answers, c, P.salt, P.h.it));
+    try {
+      const ck = await crypto.subtle.importKey("raw", key, "AES-GCM", false, ["decrypt"]);
+      let body = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: P.iv }, ck, P.ct));
+      if (P.flags & 1) body = await unzip(body);
+      return dec.decode(body);
+    } catch (e) { /* この組み合わせは不正解 */ }
+  }
+  return null;
+}
+
+/* =====================================================================
+   画面
+   ===================================================================== */
+const $ = id => document.getElementById(id);
+const show = (el, on = true) => el.classList.toggle("hidden", !on);
+const MAX_Q = 6, MIN_Q = 2;
+
+// ---------- 作成モード ----------
+function qRow(data = {}) {
+  const d = document.createElement("div"); d.className = "q";
+  d.innerHTML = `<div class="q-head"><span class="qn"></span><button type="button" class="ghost small danger del">削除</button></div>
+    <label>質問</label><input type="text" class="qq" placeholder="例：初めて家族で行った海外旅行の行き先の都市は？">
+    <label>答え</label><input type="text" class="qa" autocomplete="off" placeholder="例：たいぺい">
+    <label>ヒント（任意・家族に表示されます）</label><input type="text" class="qh" placeholder="例：ひらがなで">`;
+  d.querySelector(".qq").value = data.q || "";
+  d.querySelector(".qa").value = data.a || "";
+  d.querySelector(".qh").value = data.hint || "";
+  d.querySelector(".del").onclick = () => { d.remove(); refreshQ(); };
+  $("qList").appendChild(d);
+}
+function refreshQ(keepNeed) {
+  const rows = [...$("qList").children];
+  rows.forEach((r, i) => { r.querySelector(".qn").textContent = `質問 ${i + 1}`; r.querySelector(".del").disabled = rows.length <= MIN_Q; });
+  $("addQ").disabled = rows.length >= MAX_Q;
+  $("qCountNote").textContent = `${rows.length}問（${MIN_Q}〜${MAX_Q}問）`;
+  const sel = $("cNeed"), prev = keepNeed || +sel.value || rows.length;
+  sel.innerHTML = "";
+  for (let k = 1; k <= rows.length; k++) {
+    const o = document.createElement("option"); o.value = k;
+    o.textContent = k === rows.length ? `全問（${k}問）正解で開く` : `${rows.length}問中 ${k}問 正解で開く`;
+    sel.appendChild(o);
+  }
+  sel.value = Math.min(prev, rows.length);
+}
+function readForm() {
+  const qs = [...$("qList").children].map(r => ({ q: r.querySelector(".qq").value.trim(), a: r.querySelector(".qa").value, hint: r.querySelector(".qh").value.trim() }));
+  return { title: $("cTitle").value.trim() || "大切なこと", msg: $("cMsg").value.trim(), qs, need: +$("cNeed").value, secret: $("cSecret").value, base: $("cBase").value.trim() };
+}
+function validate(f) {
+  if (!f.base || !/^https?:\/\//.test(f.base)) return "詳細設定の「QRコードが開くページのURL」を https:// から入力してください。";
+  for (let i = 0; i < f.qs.length; i++) {
+    if (!f.qs[i].q) return `質問 ${i + 1} の質問文が空です。`;
+    if (!normalize(f.qs[i].a)) return `質問 ${i + 1} の答えが空です。`;
+    if (normalize(f.qs[i].a).length < 2) return `質問 ${i + 1} の答えが短すぎます（2文字以上にしてください）。`;
+  }
+  if (!f.secret.trim()) return "大切な情報が空です。";
+  if (f.need < 2) return "1問だけで開く設定は弱すぎるので、2問以上にしてください。";
+  return null;
+}
+function updateMeter() {
+  const n = enc.encode($("cSecret").value).length;
+  $("sizeMeter").textContent = `いまの文字量：約${n.toLocaleString()}バイト` + (n > 1400 ? "（多めです。QRが細かくなります）" : "");
+}
+let lastUrl = "", lastQr = null, lastTitle = "", lastNeedText = "";
+async function make() {
+  const f = readForm(), err = validate(f);
+  show($("makeErr"), !!err); $("makeErr").textContent = err || "";
+  if (err) return;
+  const btn = $("makeBtn"); btn.disabled = true; btn.textContent = "暗号化しています…";
+  try {
+    const payload = await buildPayload(f);
+    const base = f.base.split("#")[0];
+    lastUrl = base + "#" + b64url(payload);
+    let qr;
+    try { qr = QR.encode(enc.encode(lastUrl), 1); }
+    catch (e) { throw new Error("内容が多すぎてQRコードに入りません。大切な情報を短くするか、質問を減らしてください。"); }
+    lastQr = qr; lastTitle = f.title;
+    lastNeedText = f.need === f.qs.length ? `質問は${f.qs.length}問です。` : `${f.qs.length}問中${f.need}問に正解すると開きます。`;
+    QR.draw($("qrCanvas"), qr, 8, 4);
+    $("qrInfo").textContent = `QRの細かさ：${qr.size}×${qr.size}マス（バージョン${qr.version}・誤り訂正${qr.ecl}）` +
+      (qr.version > 25 ? "\n細かいQRです。印刷は大きめ（9cm以上）にしてください。" : "");
+    show($("resultCard")); $("resultCard").scrollIntoView({ behavior: "smooth" });
+  } catch (e) {
+    show($("makeErr")); $("makeErr").textContent = e.message || "作成に失敗しました。";
+  } finally { btn.disabled = false; btn.textContent = "暗号化してQRコードを作る"; }
+}
+function initCreate(prefill) {
+  show($("createMode"));
+  const here = location.href.split("#")[0];
+  $("cBase").value = /^https?:/.test(location.protocol) ? here : "";
+  if (!$("cBase").value) $("cBase").closest("details").open = true;
+  $("qList").innerHTML = "";
+  if (prefill) {
+    $("cTitle").value = prefill.title; $("cMsg").value = prefill.msg; $("cSecret").value = prefill.secret;
+    prefill.qs.forEach(q => qRow(q)); refreshQ(prefill.need);
+  } else { for (let i = 0; i < 3; i++) qRow(); refreshQ(2); }
+  $("addQ").onclick = () => { qRow(); refreshQ(); };
+  $("cSecret").oninput = updateMeter; updateMeter();
+  $("makeBtn").onclick = make;
+  $("dlBtn").onclick = () => {
+    const a = document.createElement("a"); a.download = "moshimo-qr.png"; a.href = $("qrCanvas").toDataURL("image/png"); a.click();
+  };
+  $("testBtn").onclick = () => window.open(lastUrl, "_blank", "noopener");
+  $("printBtn").onclick = () => {
+    $("pcTitle").textContent = lastTitle; $("pcNeed").textContent = lastNeedText;
+    const c = document.createElement("canvas"); QR.draw(c, lastQr, 10, 4); $("pcImg").src = c.toDataURL();
+    document.body.classList.remove("printing-secret");
+    setTimeout(() => window.print(), 100);
+  };
+}
+
+// ---------- 閲覧モード ----------
+let P = null;
+function initView(P_) {
+  P = P_;
+  show($("viewMode"));
+  document.title = P.h.t;
+  $("vTitle").textContent = P.h.t;
+  if (P.h.m) { $("vMsg").textContent = P.h.m; show($("vMsg")); }
+  const n = P.h.q.length;
+  $("vNeed").textContent = P.h.k === n ? `${n}問すべてに答えてください。` : `${n}問のうち${P.h.k}問以上正しく答えると開きます。`;
+  P.h.q.forEach(([q, hint], i) => {
+    const w = document.createElement("div");
+    w.innerHTML = `<label></label><div class="hint"></div><input type="text" autocomplete="off" autocapitalize="off" spellcheck="false">`;
+    w.querySelector("label").textContent = `${i + 1}. ${q}`;
+    const hd = w.querySelector(".hint"); if (hint) hd.textContent = "ヒント：" + hint; else hd.remove();
+    w.querySelector("input").addEventListener("keydown", e => { if (e.key === "Enter") $("openBtn").click(); });
+    $("vQs").appendChild(w);
+  });
+  $("openBtn").onclick = async () => {
+    const answers = [...$("vQs").querySelectorAll("input")].map(i => i.value);
+    const filled = answers.filter(a => normalize(a)).length;
+    show($("openErr"), false);
+    if (filled < P.h.k) { show($("openErr")); $("openErr").textContent = `あと${P.h.k - filled}問以上答えてください。`; return; }
+    const btn = $("openBtn"); btn.disabled = true; btn.textContent = "確認しています…（数秒かかります）";
+    const text = await tryOpen(P, answers);
+    btn.disabled = false; btn.textContent = "開く";
+    if (text === null) {
+      show($("openErr")); $("openErr").textContent = "答えが違うようです。表記やヒントを見直して、もう一度試してください。";
+      return;
+    }
+    show($("viewAsk"), false);
+    $("vSecTitle").textContent = P.h.t; $("vSecret").textContent = text;
+    show($("viewSecret"));
+    $("printSecretBtn").onclick = () => { document.body.classList.add("printing-secret"); setTimeout(() => window.print(), 100); };
+    $("editBtn").onclick = () => {
+      const pre = { title: P.h.t, msg: P.h.m || "", secret: text, need: P.h.k,
+        qs: P.h.q.map(([q, hint], i) => ({ q, hint: hint || "", a: answers[i] })) };
+      history.replaceState(null, "", location.href.split("#")[0]);
+      show($("viewMode"), false);
+      initCreate(pre);
+      if (pre.qs.some(q => !normalize(q.a))) {
+        show($("makeErr")); $("makeErr").textContent = "空欄だった質問の答えを入れてから作り直してください。";
+      }
+      window.scrollTo(0, 0);
+    };
+  };
+}
+
+window.addEventListener("afterprint", () => document.body.classList.remove("printing-secret"));
+window.addEventListener("hashchange", () => location.reload());
+
+(function start() {
+  const h = location.hash.slice(1);
+  if (!h) { initCreate(); return; }
+  try { initView(parsePayload(unb64url(h))); }
+  catch (e) { show($("brokenMode")); }
+})();
+</script>
+</body>
+</html>
