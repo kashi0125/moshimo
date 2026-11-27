@@ -70,7 +70,7 @@
 <!-- ===================== 作成モード ===================== -->
 <section id="createMode" class="hidden">
   <h1>もしもの鍵</h1>
-  <p class="lead">家族だけが答えられる質問に正解したときだけ、大切な情報が表示されるQRコードを作ります。入力した内容はこの端末の中だけで暗号化され、どこにも送信・保存されません。</p>
+  <p class="lead">家族だけが答えられる質問に正解したときだけ、大切な情報が表示されるQRコードを作ります。入力した内容はこの端末の中で暗号化されます。GitHubに置くのは暗号化したデータだけで、QRコードの「合鍵」と質問の答えがそろわないと誰にも読めません。</p>
 
   <div class="card">
     <h2>1. 表紙</h2>
@@ -106,7 +106,7 @@
 ・スマホのパスコードは〇〇に書いてある
 ・連絡してほしい人：〇〇さん 090-…"></textarea>
     <p class="meter" id="sizeMeter"></p>
-    <p class="note">QRコードに入れられる量には限りがあります。パスワードそのものより「どこに何があるか」を書くのがおすすめです。</p>
+    <p class="note">長文でもQRコードの細かさは変わりません。パスワードそのものより「どこに何があるか」を書くのがおすすめです。</p>
   </div>
 
   <div class="card">
@@ -130,8 +130,16 @@
       <button class="ghost" id="printBtn" type="button">カードを印刷</button>
       <button class="ghost" id="testBtn" type="button">試しに開く</button>
     </div>
+    <div class="warn" id="uploadBox">
+      <b>もう一手間：</b>暗号化したデータのファイル <b id="dataName"></b> をGitHubの moshimo にアップロードしてください。QRコードにはそのファイルの場所と合鍵の半分だけが入っています。<br>
+      <div class="row" style="margin-top:8px">
+        <button class="ghost" id="dataBtn" type="button">① データファイルを保存</button>
+        <a class="ghost" id="upLink" target="_blank" rel="noopener" style="padding:11px 18px;border-radius:10px;text-decoration:none;color:inherit;border:1px solid var(--line);font-weight:600">② GitHubにアップロード</a>
+      </div>
+      <p class="note" id="sameNote" style="margin:6px 0 0"></p>
+    </div>
     <div class="ok">
-      必ず「試しに開く」で、質問に答えて中身が出るか確認してください。<br>
+      アップロードして1〜2分待ってから、必ず「試しに開く」で、質問に答えて中身が出るか確認してください。<br>
       内容を直したいときは、QRから開いて正解したあと「この内容を編集する」を押すと続きから編集できます。
     </div>
   </div>
@@ -416,14 +424,14 @@ const canZip = typeof CompressionStream !== "undefined";
 const zip = u8 => streamBytes(u8, new CompressionStream("deflate-raw"));
 const unzip = u8 => streamBytes(u8, new DecompressionStream("deflate-raw"));
 
-async function deriveMask(answers, combo, salt, iter) {
-  const pw = "moshimo1|" + combo.join(",") + "|" + combo.map(i => normalize(answers[i])).join("\u0001");
+async function deriveMask(answers, combo, salt, iter, pepper) {
+  const pw = (pepper ? "moshimo2|" + pepper + "|" : "moshimo1|") + combo.join(",") + "|" + combo.map(i => normalize(answers[i])).join("\u0001");
   const base = await crypto.subtle.importKey("raw", enc.encode(pw), "PBKDF2", false, ["deriveBits"]);
   return new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: iter }, base, 128));
 }
 const xor = (a, b) => a.map((v, i) => v ^ b[i]);
 
-async function buildPayload({ title, msg, qs, need, secret }) {
+async function buildPayload({ title, msg, qs, need, secret }, pepper) {
   const header = enc.encode(JSON.stringify({ t: title, m: msg, q: qs.map(q => q.hint ? [q.q, q.hint] : [q.q]), k: need, it: ITER }));
   if (header.length > 65535) throw new Error("質問が長すぎます");
   let body = enc.encode(secret), flags = 0;
@@ -433,7 +441,7 @@ async function buildPayload({ title, msg, qs, need, secret }) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const answers = qs.map(q => q.a);
   const wraps = [];
-  for (const c of combos(qs.length, need)) wraps.push(xor(key, await deriveMask(answers, c, salt, ITER)));
+  for (const c of combos(qs.length, need)) wraps.push(xor(key, await deriveMask(answers, c, salt, ITER, pepper)));
   const ck = await crypto.subtle.importKey("raw", key, "AES-GCM", false, ["encrypt"]);
   const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, ck, body));
   return concat([new Uint8Array([1, flags, header.length >> 8, header.length & 255]), header, salt, ...wraps, iv, ct]);
@@ -451,11 +459,11 @@ function parsePayload(u8) {
   if (ct.length < 16) throw new Error("bad");
   return { flags, h, salt, list, wraps, iv, ct };
 }
-async function tryOpen(P, answers) {
+async function tryOpen(P, answers, pepper) {
   for (let i = 0; i < P.list.length; i++) {
     const c = P.list[i];
     if (c.some(j => !normalize(answers[j]))) continue;
-    const key = xor(P.wraps[i], await deriveMask(answers, c, P.salt, P.h.it));
+    const key = xor(P.wraps[i], await deriveMask(answers, c, P.salt, P.h.it, pepper));
     try {
       const ck = await crypto.subtle.importKey("raw", key, "AES-GCM", false, ["decrypt"]);
       let body = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: P.iv }, ck, P.ct));
@@ -517,18 +525,25 @@ function validate(f) {
 }
 function updateMeter() {
   const n = enc.encode($("cSecret").value).length;
-  $("sizeMeter").textContent = `いまの文字量：約${n.toLocaleString()}バイト` + (n > 1400 ? "（多めです。QRが細かくなります）" : "");
+  $("sizeMeter").textContent = `いまの文字量：約${n.toLocaleString()}バイト` + "";
 }
-let lastUrl = "", lastQr = null, lastTitle = "", lastNeedText = "";
+let lastUrl = "", lastQr = null, lastTitle = "", lastNeedText = "", lastData = "", keepId = null, editing = false;
+const dataFile = id => `m-${id}.txt`;
 async function make() {
   const f = readForm(), err = validate(f);
   show($("makeErr"), !!err); $("makeErr").textContent = err || "";
   if (err) return;
   const btn = $("makeBtn"); btn.disabled = true; btn.textContent = "暗号化しています…";
   try {
-    const payload = await buildPayload(f);
+    if (!keepId) keepId = { id: b64url(crypto.getRandomValues(new Uint8Array(6))), pepper: b64url(crypto.getRandomValues(new Uint8Array(16))) };
+    const payload = await buildPayload(f, keepId.pepper);
     const base = f.base.split("#")[0];
-    lastUrl = base + "#" + b64url(payload);
+    lastUrl = base + "#" + keepId.id + "." + keepId.pepper;
+    lastData = b64url(payload);
+    $("dataName").textContent = dataFile(keepId.id);
+    const gh = base.match(/^https:\/\/([^.\/]+)\.github\.io\/([^\/#?]+)/);
+    $("upLink").href = gh ? `https://github.com/${gh[1]}/${gh[2]}/upload/main` : "https://github.com/";
+    $("sameNote").textContent = editing ? "編集した場合：同じ名前のファイルで上書きすれば、印刷済みのQRコードはそのまま使えます。" : "";
     let qr;
     try { qr = QR.encode(enc.encode(lastUrl), 1); }
     catch (e) { throw new Error("内容が多すぎてQRコードに入りません。大切な情報を短くするか、質問を減らしてください。"); }
@@ -542,14 +557,17 @@ async function make() {
     show($("makeErr")); $("makeErr").textContent = e.message || "作成に失敗しました。";
   } finally { btn.disabled = false; btn.textContent = "暗号化してQRコードを作る"; }
 }
-function initCreate(prefill) {
+function initCreate(prefill, ids) {
   show($("createMode"));
+  keepId = ids || null; editing = !!ids;
   const here = location.href.split("#")[0];
   $("cBase").value = /^https?:/.test(location.protocol) ? here : "";
   if (!$("cBase").value) $("cBase").closest("details").open = true;
   $("qList").innerHTML = "";
   if (prefill) {
-    $("cTitle").value = prefill.title; $("cMsg").value = prefill.msg; $("cSecret").value = prefill.secret;
+    $("cTitle").value = prefill.title;
+
+    $("cMsg").value = prefill.msg; $("cSecret").value = prefill.secret;
     prefill.qs.forEach(q => qRow(q)); refreshQ(prefill.need);
   } else { for (let i = 0; i < 3; i++) qRow(); refreshQ(2); }
   $("addQ").onclick = () => { qRow(); refreshQ(); };
@@ -557,6 +575,10 @@ function initCreate(prefill) {
   $("makeBtn").onclick = make;
   $("dlBtn").onclick = () => {
     const a = document.createElement("a"); a.download = "moshimo-qr.png"; a.href = $("qrCanvas").toDataURL("image/png"); a.click();
+  };
+  $("dataBtn").onclick = () => {
+    const a = document.createElement("a"); a.download = dataFile(keepId.id);
+    a.href = URL.createObjectURL(new Blob([lastData], { type: "text/plain" })); a.click();
   };
   $("testBtn").onclick = () => window.open(lastUrl, "_blank", "noopener");
   $("printBtn").onclick = () => {
@@ -569,6 +591,7 @@ function initCreate(prefill) {
 
 // ---------- 閲覧モード ----------
 let P = null;
+let PEPPER = "", IDS = null;
 function initView(P_) {
   P = P_;
   show($("viewMode"));
@@ -591,7 +614,7 @@ function initView(P_) {
     show($("openErr"), false);
     if (filled < P.h.k) { show($("openErr")); $("openErr").textContent = `あと${P.h.k - filled}問以上答えてください。`; return; }
     const btn = $("openBtn"); btn.disabled = true; btn.textContent = "確認しています…（数秒かかります）";
-    const text = await tryOpen(P, answers);
+    const text = await tryOpen(P, answers, PEPPER);
     btn.disabled = false; btn.textContent = "開く";
     if (text === null) {
       show($("openErr")); $("openErr").textContent = "答えが違うようです。表記やヒントを見直して、もう一度試してください。";
@@ -606,7 +629,7 @@ function initView(P_) {
         qs: P.h.q.map(([q, hint], i) => ({ q, hint: hint || "", a: answers[i] })) };
       history.replaceState(null, "", location.href.split("#")[0]);
       show($("viewMode"), false);
-      initCreate(pre);
+      initCreate(pre, IDS);
       if (pre.qs.some(q => !normalize(q.a))) {
         show($("makeErr")); $("makeErr").textContent = "空欄だった質問の答えを入れてから作り直してください。";
       }
@@ -618,10 +641,26 @@ function initView(P_) {
 window.addEventListener("afterprint", () => document.body.classList.remove("printing-secret"));
 window.addEventListener("hashchange", () => location.reload());
 
-(function start() {
+(async function start() {
   const h = location.hash.slice(1);
   if (!h) { initCreate(); return; }
-  try { initView(parsePayload(unb64url(h))); }
+  const m = h.match(/^([A-Za-z0-9_-]{4,20})\.([A-Za-z0-9_-]{16,40})$/);
+  if (m) {
+    // 新形式：QRには「ファイル名.合鍵」だけ。暗号データは同じ場所の m-○○.txt
+    IDS = { id: m[1], pepper: m[2] }; PEPPER = m[2];
+    try {
+      const res = await fetch(dataFile(m[1]), { cache: "no-store" });
+      if (!res.ok) throw new Error("notfound");
+      initView(parsePayload(unb64url((await res.text()).trim())));
+    } catch (e) {
+      show($("brokenMode"));
+      $("brokenMode").querySelector(".warn").textContent = navigator.onLine === false
+        ? "インターネットにつながっていません。電波のよい場所でもう一度開いてください。"
+        : "データが見つかりませんでした。作った人は、データファイルをGitHubにアップロードしたか確認してください（アップロード直後は1〜2分かかります）。";
+    }
+    return;
+  }
+  try { initView(parsePayload(unb64url(h))); }   // 旧形式（QRに全部入り）
   catch (e) { show($("brokenMode")); }
 })();
 </script>
